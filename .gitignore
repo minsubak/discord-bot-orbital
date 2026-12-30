@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.template
+.orbital_sessions.json
+.lagrange_sessions.json
+*.json.bak
+outputs/
+uploads/
+target/
+*.pdb
+*.bak
+.omo/
+__orbital__.sh

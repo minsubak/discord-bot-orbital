@@ -1,0 +1,33 @@
+services:
+  orbital:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: orbital-orchestrator
+    restart: unless-stopped
+    user: "0:0"
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      - HOME=/root
+      - TZ=Asia/Seoul
+      - DEFAULT_WORKSPACE=/workspace/discord-bot-orbital
+      - AGY_PATH=/usr/local/bin/agy
+      - CODEX_PATH=/usr/bin/codex
+      - ORBITAL_ENV=homelab
+      - ORBITAL_ALLOWED_CATEGORIES=${ORBITAL_ALLOWED_CATEGORIES:-}
+    volumes:
+      # 1. 작업 공간 전체 마운트 (호스트 /workspace와 100% 일치)
+      - /workspace:/workspace
+      # 2. Antigravity 바이너리 직접 마운트
+      - /usr/local/bin/agy:/usr/local/bin/agy:ro
+      # 3. Antigravity 인증 및 세션 디렉토리 (호스트 root와 100% 일치)
+      - /root/.gemini:/root/.gemini
+      # 4. Codex 설정 디렉토리
+      - /root/.codex:/root/.codex
+      # 5. Git 작성자 설정 마운트
+      - /root/.gitconfig:/root/.gitconfig:ro
+      # 6. 호스트 타임존 동기화
+      - /etc/localtime:/etc/localtime:ro
+    network_mode: host
