@@ -6,6 +6,14 @@
 
 ## Public Release History (SHA-256)
 
+### 2026-12-31
+
+#### feat(security): 사용자·역할 ID 기반 화이트리스트 접근 제어 구현
+- **핵심 변경:** 다사용자 환경 접근 통제를 위해 `ORBITAL_ALLOWED_USERS` / `ORBITAL_ALLOWED_ROLES` 환경변수 기반 화이트리스트 구현 (미설정 시 전체 허용 하위 호환)
+- **전 경로 적용:** 슬래시 커맨드(`command_check`), `/session` 자동완성, 일반 채팅/콜사인/Reply, 이모지 리액션(60초 멤버 역할 캐시), 대화형 질문 UI 버튼/드롭다운
+- **응답 정책:** 슬래시·질문 UI 버튼은 비공개(Ephemeral) 거절 안내, 일반 채팅·리액션은 무응답 무시, `/status`에 설정 현황 표시 및 단위 테스트 5종 추가
+- **주요 파일:** `src/config.rs`, `src/bot/routing.rs`, `src/bot/mod.rs`, `src/bot/handler.rs`, `src/bot/question_ui.rs`, `src/bot/commands/ask.rs`, `src/bot/commands/session.rs`, `src/bot/commands/status.rs`, `.env.template`, `README.md`
+
 ### 2026-12-30
 
 #### `[v2 Public]` feat: Orbital Core v2 (Rust) initial public release

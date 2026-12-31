@@ -50,6 +50,8 @@ pub struct Config {
     pub orbital_env: String,
     pub allowed_channels: HashSet<u64>,
     pub allowed_categories: HashSet<String>,
+    pub allowed_users: HashSet<u64>,
+    pub allowed_roles: HashSet<u64>,
     pub cli_timeout_secs: u64,
     pub max_relay_depth: usize,
     pub enable_deliverables: bool,
@@ -96,11 +98,8 @@ impl Config {
 
         let orbital_env = non_empty_env("ORBITAL_ENV").unwrap_or_else(|| "homelab".to_string());
 
-        let allowed_channels: HashSet<u64> = std::env::var("ORBITAL_ALLOWED_CHANNELS")
-            .unwrap_or_default()
-            .split(',')
-            .filter_map(|s| s.trim().parse::<u64>().ok())
-            .collect();
+        let allowed_channels =
+            parse_u64_set(&std::env::var("ORBITAL_ALLOWED_CHANNELS").unwrap_or_default());
 
         let allowed_categories: HashSet<String> = std::env::var("ORBITAL_ALLOWED_CATEGORIES")
             .unwrap_or_default()
@@ -108,6 +107,12 @@ impl Config {
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty())
             .collect();
+
+        let allowed_users =
+            parse_u64_set(&std::env::var("ORBITAL_ALLOWED_USERS").unwrap_or_default());
+
+        let allowed_roles =
+            parse_u64_set(&std::env::var("ORBITAL_ALLOWED_ROLES").unwrap_or_default());
 
         let cli_timeout_secs = std::env::var("CLI_TIMEOUT_SECONDS")
             .ok()
@@ -166,6 +171,8 @@ impl Config {
             orbital_env,
             allowed_channels,
             allowed_categories,
+            allowed_users,
+            allowed_roles,
             cli_timeout_secs,
             max_relay_depth,
             enable_deliverables,
@@ -278,6 +285,16 @@ impl Config {
             );
         }
 
+        if !self.allowed_users.is_empty() || !self.allowed_roles.is_empty() {
+            info!(
+                "  ✓ [User Guard] 화이트리스트 활성화 (허용 사용자: {}명, 허용 역할: {}개)",
+                self.allowed_users.len(),
+                self.allowed_roles.len()
+            );
+        } else {
+            info!("  ℹ️ [User Guard] 사용자 화이트리스트 미설정 (전체 사용자 허용)");
+        }
+
         if self.auto_update.enabled {
             info!(
                 "  ✓ [Auto Updater] 활성화 (대상: {}/{}, 주기: {}s, jobs: {:?}, cargo: {:?})",
@@ -296,6 +313,12 @@ impl Config {
 
         info!("==================================================");
     }
+}
+
+fn parse_u64_set(raw: &str) -> HashSet<u64> {
+    raw.split(',')
+        .filter_map(|s| s.trim().parse::<u64>().ok())
+        .collect()
 }
 
 fn parse_bool_env(key: &str, default: bool) -> bool {
@@ -396,6 +419,8 @@ mod tests {
             orbital_env: "test".to_string(),
             allowed_channels: HashSet::new(),
             allowed_categories: HashSet::new(),
+            allowed_users: HashSet::new(),
+            allowed_roles: HashSet::new(),
             cli_timeout_secs: 600,
             max_relay_depth: 3,
             enable_deliverables: true,
@@ -409,5 +434,15 @@ mod tests {
             Some("opencode/big-pickle")
         );
         assert_eq!(cfg.default_model_for("unknown"), None);
+    }
+
+    #[test]
+    fn test_parse_u64_set() {
+        let parsed = super::parse_u64_set(" 123, invalid, , 456 ,789 ");
+        assert_eq!(parsed.len(), 3);
+        assert!(parsed.contains(&123));
+        assert!(parsed.contains(&456));
+        assert!(parsed.contains(&789));
+        assert!(super::parse_u64_set("  ").is_empty());
     }
 }

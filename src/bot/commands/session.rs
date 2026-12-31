@@ -1,3 +1,4 @@
+use crate::bot::routing;
 use crate::bot::webhook::{send_channel_chunks, split_discord_message, AgentPersona, DISCORD_SAFE_CHUNK_CHARS};
 use crate::bot::{Context, Error};
 use serde_json::Value;
@@ -29,6 +30,22 @@ async fn autocomplete_session_id<'a>(
     ctx: Context<'a>,
     partial: &'a str,
 ) -> impl Iterator<Item = String> {
+    if routing::is_user_whitelist_enabled(&ctx.data().config) {
+        let member = ctx.author_member().await;
+        let inline_roles = member.as_deref().map(|m| m.roles.as_slice());
+        if !routing::is_user_allowed(
+            ctx.serenity_context(),
+            ctx.guild_id(),
+            ctx.author().id,
+            inline_roles,
+            &ctx.data().config,
+        )
+        .await
+        {
+            return Vec::new().into_iter().take(25);
+        }
+    }
+
     let trimmed = partial.trim();
     let query = trimmed.to_lowercase();
     let mut ids: Vec<String> = Vec::new();
@@ -109,6 +126,22 @@ async fn autocomplete_model<'a>(
     ctx: Context<'a>,
     partial: &'a str,
 ) -> impl Iterator<Item = String> {
+    if routing::is_user_whitelist_enabled(&ctx.data().config) {
+        let member = ctx.author_member().await;
+        let inline_roles = member.as_deref().map(|m| m.roles.as_slice());
+        if !routing::is_user_allowed(
+            ctx.serenity_context(),
+            ctx.guild_id(),
+            ctx.author().id,
+            inline_roles,
+            &ctx.data().config,
+        )
+        .await
+        {
+            return Vec::new().into_iter().take(25);
+        }
+    }
+
     let trimmed = partial.trim();
     let query = trimmed.to_lowercase();
     let mut models: Vec<String> = Vec::new();

@@ -24,6 +24,7 @@
 - **산출물 자동 파일 내보내기:** `ENABLE_DELIVERABLE_ATTACHMENTS=true`일 때 실행 가능 코드·명령어 블록(`.sh`, `.py`, `.rs`, `.sql`, `.yaml`, `.json`, `.toml`, `.env`, `.ini`, `.Dockerfile`, `.md`, `.js`, `.ts`, `.go`) 및 EOF 미닫힘 블록 보존, 1,900자 초과 시 전체 원문(`.md`) 첨부
 
 ### 운영 & 자동화
+- **사용자·역할 화이트리스트 접근 제어:** `ORBITAL_ALLOWED_USERS` / `ORBITAL_ALLOWED_ROLES` 숫자 ID 기반 인가(미설정 시 전체 허용) — 슬래시/자동완성/질문 UI 버튼은 본인만 보이는 비공개(Ephemeral) 차단, 일반 채팅·리액션은 조용히 무시
 - **다중 인스턴스 카테고리 격리:** 길드 채널 목록 60초 캐시 조회(비공개 카테고리 `403` 회피) 및 `ORBITAL_ALLOWED_CATEGORIES`(이름 또는 숫자 ID) / `ORBITAL_ALLOWED_CHANNELS` 지원
 - **내장 자동 업데이터 & 버전 조회:** 원격 변경 감지 → `git pull --ff-only` → `cargo build --release` → `--version` 검증 → 유휴(Idle) 안전 재기동 (`vYYYY.MM.DD-buildN`)
 - **헤드리스 Linux OAuth 보정:** 키링 미설치 환경의 `antigravity-oauth-token-unified` 자동 감지 및 `SSH_CONNECTION` 보정
@@ -223,7 +224,7 @@ Docker 환경에서는 충돌 방지를 위해 `ORBITAL_AUTO_UPDATE=false`를 �
 
 ## 테스트
 
-단위 테스트(총 68종)는 아래 명령으로 실행합니다:
+단위 테스트(총 73종)는 아래 명령으로 실행합니다:
 
 ```bash
 cargo test

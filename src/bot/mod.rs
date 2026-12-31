@@ -68,15 +68,40 @@ pub fn build_framework(
             event_handler: |ctx, event, framework, data| {
                 Box::pin(handler::event_handler(ctx, event, framework, data))
             },
-            // 다중 인스턴스 카테고리/채널 격리 가드 (슬래시 커맨드 & 자동완성 모두 사전 차단, 미허용 시 무응답)
+            // 다중 인스턴스 카테고리/채널 격리 가드 + 사용자/역할 화이트리스트 접근 제어
             command_check: Some(|ctx| {
                 Box::pin(async move {
-                    Ok(routing::is_channel_allowed(
-                        ctx.serenity_context(),
-                        ctx.channel_id(),
-                        &ctx.data().config,
-                    )
-                    .await)
+                    let cfg = &ctx.data().config;
+                    // 1단계: 카테고리/채널 격리 (미허용 시 타 인스턴스 간섭 방지를 위해 완전 무응답)
+                    if !routing::is_channel_allowed(ctx.serenity_context(), ctx.channel_id(), cfg)
+                        .await
+                    {
+                        return Ok(false);
+                    }
+                    // 2단계: 사용자/역할 화이트리스트 (미허용 시 본인만 보이는 Ephemeral 안내)
+                    if routing::is_user_whitelist_enabled(cfg) {
+                        let member = ctx.author_member().await;
+                        let inline_roles = member.as_deref().map(|m| m.roles.as_slice());
+                        if !routing::is_user_allowed(
+                            ctx.serenity_context(),
+                            ctx.guild_id(),
+                            ctx.author().id,
+                            inline_roles,
+                            cfg,
+                        )
+                        .await
+                        {
+                            let _ = ctx
+                                .send(
+                                    poise::CreateReply::default()
+                                        .content(routing::ACCESS_DENIED_MESSAGE)
+                                        .ephemeral(true),
+                                )
+                                .await;
+                            return Ok(false);
+                        }
+                    }
+                    Ok(true)
                 })
             }),
             // 미허용 카테고리/채널 차단(CommandCheckFailed) 시 Discord에 에러 응답을 보내지 않음 (타 인스턴스 간섭 방지)

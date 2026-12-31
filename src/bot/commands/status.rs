@@ -83,6 +83,15 @@ pub async fn status(ctx: Context<'_>) -> Result<(), Error> {
     };
 
     let active_tasks = ctx.data().task_tracker.active_count();
+    let whitelist_line = if !cfg.allowed_users.is_empty() || !cfg.allowed_roles.is_empty() {
+        format!(
+            "🔒 활성화 (허용 사용자: {}명 · 허용 역할: {}개)",
+            cfg.allowed_users.len(),
+            cfg.allowed_roles.len()
+        )
+    } else {
+        "ℹ️ 미설정 (전체 사용자 허용)".to_string()
+    };
     let upd = ctx.data().auto_update_status.read().await.clone();
     let auto_update_line = if upd.enabled {
         let checked = upd.last_checked_at.as_deref().unwrap_or("점검 전");
@@ -98,6 +107,7 @@ pub async fn status(ctx: Context<'_>) -> Result<(), Error> {
         "### 🛰️ Orbital Core v2 (Rust) 시스템 헬스 체크\n\n\
          • **빌드 버전:** {} (commit: {}, 빌드: {})\n\
          • **실행 환경:** {}\n\
+         • **사용자 화이트리스트:** {}\n\
          • **자동 업데이트:** {}\n\n\
          **[호스트 볼륨 마운트 현황 (Single Source of Truth)]**\n\
          • **작업 공간 (/workspace):** {} ({})\n\
@@ -117,6 +127,7 @@ pub async fn status(ctx: Context<'_>) -> Result<(), Error> {
         version::GIT_COMMIT,
         version::BUILD_TIME,
         cfg.orbital_env,
+        whitelist_line,
         auto_update_line,
         cfg.default_workspace.display(),
         ws_ok,

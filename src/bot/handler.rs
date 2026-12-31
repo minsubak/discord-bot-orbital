@@ -24,12 +24,36 @@ pub async fn event_handler(
         serenity::FullEvent::Message { new_message } => {
             if !new_message.author.bot
                 && routing::is_channel_allowed(ctx, new_message.channel_id, &data.config).await
+                && routing::is_user_allowed(
+                    ctx,
+                    new_message.guild_id,
+                    new_message.author.id,
+                    new_message.member.as_ref().map(|m| m.roles.as_slice()),
+                    &data.config,
+                )
+                .await
             {
                 handle_sticky_message(ctx, new_message, data).await?;
             }
         }
         serenity::FullEvent::ReactionAdd { add_reaction } => {
             if routing::is_channel_allowed(ctx, add_reaction.channel_id, &data.config).await {
+                if routing::is_user_whitelist_enabled(&data.config) {
+                    let Some(uid) = add_reaction.user_id else {
+                        return Ok(());
+                    };
+                    if !routing::is_user_allowed(
+                        ctx,
+                        add_reaction.guild_id,
+                        uid,
+                        add_reaction.member.as_ref().map(|m| m.roles.as_slice()),
+                        &data.config,
+                    )
+                    .await
+                    {
+                        return Ok(());
+                    }
+                }
                 handle_reaction_trigger(ctx, add_reaction, data).await?;
             }
         }
@@ -604,6 +628,7 @@ async fn run_interactive_agent_loop(
                 channel_id,
                 &payload,
                 persona.display_name(),
+                &data.config,
             )
             .await
             {

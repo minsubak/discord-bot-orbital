@@ -1,3 +1,5 @@
+use crate::bot::routing;
+use crate::config::Config;
 use futures::StreamExt;
 use poise::serenity_prelude as serenity;
 use regex::Regex;
@@ -382,6 +384,7 @@ pub async fn present_and_collect_question(
     channel_id: serenity::ChannelId,
     payload: &QuestionPayload,
     agent_display_name: &str,
+    config: &Config,
 ) -> Option<(String, String)> {
     let nonce = uuid::Uuid::new_v4().simple().to_string()[..8].to_string();
     let mut selections: HashMap<usize, Vec<String>> = HashMap::new();
@@ -418,6 +421,28 @@ pub async fn present_and_collect_question(
     let cancel_id = format!("oq_cancel_{}", nonce);
 
     while let Some(interaction) = collector.next().await {
+        if !routing::is_user_allowed(
+            ctx,
+            interaction.guild_id,
+            interaction.user.id,
+            interaction.member.as_ref().map(|m| m.roles.as_slice()),
+            config,
+        )
+        .await
+        {
+            let _ = interaction
+                .create_response(
+                    &ctx.http,
+                    serenity::CreateInteractionResponse::Message(
+                        serenity::CreateInteractionResponseMessage::new()
+                            .content(routing::ACCESS_DENIED_MESSAGE)
+                            .ephemeral(true),
+                    ),
+                )
+                .await;
+            continue;
+        }
+
         let custom_id = interaction.data.custom_id.as_str();
         let responder = interaction.user.name.clone();
 

@@ -312,6 +312,7 @@ pub async fn ask(
                 channel_id,
                 &payload,
                 persona.display_name(),
+                &ctx.data().config,
             )
             .await
             {

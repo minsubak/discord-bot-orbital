@@ -8,6 +8,16 @@ use tracing::{debug, info, warn};
 
 const CACHE_TTL: Duration = Duration::from_secs(60);
 
+/// 화이트리스트 미허용 사용자가 슬래시 커맨드/질문 UI 버튼에 접근했을 때 반환할 비공개(Ephemeral) 안내 문구
+pub const ACCESS_DENIED_MESSAGE: &str =
+    "🔒 **접근 권한이 없습니다.** 이 인스턴스의 허용 사용자/역할 화이트리스트에 등록된 인원만 사용할 수 있습니다.";
+
+#[derive(Clone, Debug)]
+struct CachedMemberRoles {
+    role_ids: Vec<u64>,
+    cached_at: Instant,
+}
+
 #[derive(Clone, Debug)]
 struct CachedChannelInfo {
     parent_channel_id: Option<u64>,
@@ -33,6 +43,111 @@ static CHANNEL_CACHE: LazyLock<RwLock<HashMap<u64, CachedChannelInfo>>> =
 
 static GUILD_CHANNELS_CACHE: LazyLock<RwLock<HashMap<u64, CachedGuildMap>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
+
+static MEMBER_ROLES_CACHE: LazyLock<RwLock<HashMap<(u64, u64), CachedMemberRoles>>> =
+    LazyLock::new(|| RwLock::new(HashMap::new()));
+
+/// 사용자/역할 화이트리스트가 하나라도 설정되어 있는지 반환합니다.
+pub fn is_user_whitelist_enabled(config: &Config) -> bool {
+    !config.allowed_users.is_empty() || !config.allowed_roles.is_empty()
+}
+
+/// 순수 설정 기반 사용자·역할 화이트리스트 허용 여부 판별 함수 (단위 테스트 용이)
+pub fn evaluate_user_access(config: &Config, user_id: u64, role_ids: &[u64]) -> bool {
+    if !is_user_whitelist_enabled(config) {
+        return true;
+    }
+    if config.allowed_users.contains(&user_id) {
+        return true;
+    }
+    role_ids.iter().any(|r| config.allowed_roles.contains(r))
+}
+
+/// Discord 사용자가 현재 인스턴스의 ORBITAL_ALLOWED_USERS / ORBITAL_ALLOWED_ROLES 정책에 해당하는지 검사합니다.
+/// 이벤트에 역할 목록(`inline_roles`)이 이미 포함되어 있으면 API 호출 없이 즉시 판별하고,
+/// 없는 경우(리액션 등)에만 60초 메모리 캐시와 함께 `guild_id.member(...)`를 조회합니다.
+pub async fn is_user_allowed(
+    ctx: &serenity::Context,
+    guild_id: Option<serenity::GuildId>,
+    user_id: serenity::UserId,
+    inline_roles: Option<&[serenity::RoleId]>,
+    config: &Config,
+) -> bool {
+    if !is_user_whitelist_enabled(config) {
+        return true;
+    }
+
+    let uid = user_id.get();
+    if config.allowed_users.contains(&uid) {
+        return true;
+    }
+
+    if config.allowed_roles.is_empty() {
+        debug!("🚫 [사용자 차단] 허용 사용자 목록 미포함 (user_id: {})", uid);
+        return false;
+    }
+
+    if let Some(roles) = inline_roles {
+        let role_ids: Vec<u64> = roles.iter().map(|r| r.get()).collect();
+        let allowed = evaluate_user_access(config, uid, &role_ids);
+        if !allowed {
+            debug!(
+                "🚫 [사용자 차단] 허용 사용자/역할 미포함 (user_id: {}, roles: {:?})",
+                uid, role_ids
+            );
+        }
+        return allowed;
+    }
+
+    let Some(gid) = guild_id else {
+        debug!("🚫 [사용자 차단] DM/길드 외 컨텍스트에서 역할 검증 불가 (user_id: {})", uid);
+        return false;
+    };
+
+    let cache_key = (gid.get(), uid);
+    if let Some(entry) = MEMBER_ROLES_CACHE.read().await.get(&cache_key).cloned() {
+        if entry.cached_at.elapsed() < CACHE_TTL {
+            let allowed = evaluate_user_access(config, uid, &entry.role_ids);
+            if !allowed {
+                debug!(
+                    "🚫 [사용자 차단(캐시)] user_id: {}, roles: {:?}",
+                    uid, entry.role_ids
+                );
+            }
+            return allowed;
+        }
+    }
+
+    match gid.member(&ctx.http, user_id).await {
+        Ok(member) => {
+            let role_ids: Vec<u64> = member.roles.iter().map(|r| r.get()).collect();
+            MEMBER_ROLES_CACHE.write().await.insert(
+                cache_key,
+                CachedMemberRoles {
+                    role_ids: role_ids.clone(),
+                    cached_at: Instant::now(),
+                },
+            );
+            let allowed = evaluate_user_access(config, uid, &role_ids);
+            if !allowed {
+                debug!(
+                    "🚫 [사용자 차단] user_id: {}, roles: {:?}",
+                    uid, role_ids
+                );
+            }
+            allowed
+        }
+        Err(e) => {
+            warn!(
+                "⚠️ [사용자 역할 조회 실패] guild: {}, user: {}, 오류: {} (캐시 생략, 안전 차단)",
+                gid.get(),
+                uid,
+                e
+            );
+            false
+        }
+    }
+}
 
 /// 순수 설정 기반 허용 여부 판별 함수 (단위 테스트 용이)
 pub fn evaluate_channel_access(
@@ -295,6 +410,8 @@ mod tests {
                 .iter()
                 .map(|s| s.to_lowercase())
                 .collect::<HashSet<_>>(),
+            allowed_users: HashSet::new(),
+            allowed_roles: HashSet::new(),
             cli_timeout_secs: 600,
             max_relay_depth: 3,
             enable_deliverables: true,
@@ -410,5 +527,42 @@ mod tests {
         assert!(evaluate_channel_access(&cfg, 9999, None, None, None));
         assert!(evaluate_channel_access(&cfg, 8888, Some(9999), None, None));
         assert!(!evaluate_channel_access(&cfg, 8888, Some(7777), None, None));
+    }
+
+    #[test]
+    fn test_user_whitelist_disabled_allows_everyone() {
+        let cfg = mock_config(&[], &[]);
+        assert!(!is_user_whitelist_enabled(&cfg));
+        assert!(evaluate_user_access(&cfg, 101, &[]));
+        assert!(evaluate_user_access(&cfg, 202, &[999]));
+    }
+
+    #[test]
+    fn test_user_whitelist_allows_listed_user_id_only() {
+        let mut cfg = mock_config(&[], &[]);
+        cfg.allowed_users.insert(111);
+        assert!(is_user_whitelist_enabled(&cfg));
+        assert!(evaluate_user_access(&cfg, 111, &[]));
+        assert!(!evaluate_user_access(&cfg, 222, &[999]));
+    }
+
+    #[test]
+    fn test_user_whitelist_allows_listed_role_id() {
+        let mut cfg = mock_config(&[], &[]);
+        cfg.allowed_roles.insert(500);
+        assert!(is_user_whitelist_enabled(&cfg));
+        assert!(evaluate_user_access(&cfg, 222, &[100, 500]));
+        assert!(!evaluate_user_access(&cfg, 222, &[100, 200]));
+        assert!(!evaluate_user_access(&cfg, 222, &[]));
+    }
+
+    #[test]
+    fn test_user_whitelist_user_or_role_union() {
+        let mut cfg = mock_config(&[], &[]);
+        cfg.allowed_users.insert(111);
+        cfg.allowed_roles.insert(500);
+        assert!(evaluate_user_access(&cfg, 111, &[]));
+        assert!(evaluate_user_access(&cfg, 222, &[500]));
+        assert!(!evaluate_user_access(&cfg, 333, &[600]));
     }
 }
